@@ -207,6 +207,7 @@ function updateFileProgress(data) {
 
 // --- RESULT & ERROR DISPLAY ---
 function displayResults(data) {
+    console.log('Resultados recibidos:', data);
     const results = data.results;
     dom.resultList.innerHTML = '';
     results.forEach(result => {
@@ -220,6 +221,7 @@ function displayResults(data) {
     dom.resultList.querySelectorAll('.download-item-btn').forEach(button => {
         button.addEventListener('click', () => {
             const downloadUrl = button.dataset.outputPath; // outputPath is now a URL
+            console.log('Intentando descargar:', downloadUrl);
             window.location.href = downloadUrl;
         });
     });
