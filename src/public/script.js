@@ -1,318 +1,249 @@
-// Estado de la aplicación
-let currentFile = null;
+// script.js
+import { createFileListElement, createResultListElement } from './ui.js';
+
+// --- SOCKET.IO ---
+const socket = io(); // Connect to the socket.io server
+
+// --- STATE MANAGEMENT ---
+let files = [];
 let isConverting = false;
+let currentProgress = {}; // To store progress for each file
 
-// Elementos del DOM
-const uploadArea = document.getElementById('uploadArea');
-const fileInput = document.getElementById('fileInput');
-const selectFileBtn = document.getElementById('selectFileBtn');
-const fileInfoSection = document.getElementById('fileInfoSection');
-const fileName = document.getElementById('fileName');
-const fileSize = document.getElementById('fileSize');
-const removeFileBtn = document.getElementById('removeFileBtn');
-const optionsSection = document.getElementById('optionsSection');
-const actionSection = document.getElementById('actionSection');
-const convertBtn = document.getElementById('convertBtn');
-const progressSection = document.getElementById('progressSection');
-const progressText = document.getElementById('progressText');
-const progressFill = document.getElementById('progressFill');
-const progressPercent = document.getElementById('progressPercent');
-const resultSection = document.getElementById('resultSection');
-const resultMessage = document.getElementById('resultMessage');
-const resultDetails = document.getElementById('resultDetails');
-const downloadBtn = document.getElementById('downloadBtn');
-const errorSection = document.getElementById('errorSection');
-const errorMessage = document.getElementById('errorMessage');
-const retryBtn = document.getElementById('retryBtn');
-
-// Event Listeners para Upload
-selectFileBtn.addEventListener('click', () => fileInput.click());
-
-fileInput.addEventListener('change', (e) => {
-    const file = e.target.files[0];
-    if (file) {
-        handleFileSelected(file);
-    }
-});
-
-// Drag and Drop
-uploadArea.addEventListener('click', () => fileInput.click());
-
-uploadArea.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    uploadArea.classList.add('dragover');
-});
-
-uploadArea.addEventListener('dragleave', () => {
-    uploadArea.classList.remove('dragover');
-});
-
-uploadArea.addEventListener('drop', (e) => {
-    e.preventDefault();
-    uploadArea.classList.remove('dragover');
+// --- DOM ELEMENTS ---
+const dom = {
+    uploadSection: document.getElementById('uploadSection'),
+    uploadArea: document.getElementById('uploadArea'),
+    fileInput: document.getElementById('fileInput'),
+    selectFileBtn: document.getElementById('selectFileBtn'),
     
-    const files = e.dataTransfer.files;
-    if (files.length > 0) {
-        const file = files[0];
-        if (file.type === 'application/pdf') {
-            handleFileSelected(file);
-        } else {
-            showError('Por favor, sube un archivo PDF válido');
-        }
-    }
-});
+    conversionWorkflow: document.getElementById('conversionWorkflow'),
+    fileList: document.getElementById('fileList'),
+    addFilesBtn: document.getElementById('addFilesBtn'),
+    
+    outputFormat: document.getElementById('outputFormat'),
+    forceOcr: document.getElementById('forceOcr'),
+    convertBtn: document.getElementById('convertBtn'),
 
-// Remove File
-removeFileBtn.addEventListener('click', () => {
-    resetUI();
-});
+    progressSection: document.getElementById('progressSection'),
+    progressTitle: document.getElementById('progressTitle'),
+    progressStatus: document.getElementById('progressStatus'),
+    progressBarFill: document.getElementById('progressBarFill'),
+    progressPercent: document.getElementById('progressPercent'),
 
-// Convert Button
-convertBtn.addEventListener('click', () => {
-    if (currentFile && !isConverting) {
-        convertFile();
-    }
-});
+    resultsSection: document.getElementById('resultsSection'),
+    resultList: document.getElementById('resultList'),
+    downloadAllBtn: document.getElementById('downloadAllBtn'),
+    convertMoreBtn: document.getElementById('convertMoreBtn'),
 
-// Retry Button
-retryBtn.addEventListener('click', () => {
-    resetUI();
-});
+    errorSection: document.getElementById('errorSection'),
+    errorMessage: document.getElementById('errorMessage'),
+    retryBtn: document.getElementById('retryBtn'),
+};
 
-/**
- * Maneja la selección de archivo
- */
-function handleFileSelected(file) {
-    if (file.type !== 'application/pdf') {
-        showError('Por favor, selecciona un archivo PDF válido');
-        return;
-    }
+// --- EVENT LISTENERS ---
+function setupEventListeners() {
+    dom.selectFileBtn.addEventListener('click', () => dom.fileInput.click());
+    dom.addFilesBtn.addEventListener('click', () => dom.fileInput.click());
+    dom.uploadArea.addEventListener('click', () => dom.fileInput.click());
+    
+    dom.fileInput.addEventListener('change', handleFileSelect);
 
-    currentFile = file;
+    dom.uploadArea.addEventListener('dragover', handleDragOver);
+    dom.uploadArea.addEventListener('dragleave', handleDragLeave);
+    dom.uploadArea.addEventListener('drop', handleDrop);
 
-    // Mostrar información del archivo
-    fileName.textContent = file.name;
-    fileSize.textContent = `Tamaño: ${formatFileSize(file.size)}`;
+    dom.fileList.addEventListener('click', handleFileListItemClick);
+    dom.convertBtn.addEventListener('click', startConversion);
 
-    // Actualizar UI
-    uploadArea.style.display = 'none';
-    selectFileBtn.style.display = 'none';
-    fileInfoSection.style.display = 'block';
-    optionsSection.style.display = 'block';
-    actionSection.style.display = 'block';
-    resultSection.style.display = 'none';
-    errorSection.style.display = 'none';
-    progressSection.style.display = 'none';
+    dom.convertMoreBtn.addEventListener('click', resetToInitialState);
+    dom.retryBtn.addEventListener('click', resetToInitialState);
+
+    socket.on('conversion_progress', updateFileProgress);
+    socket.on('conversion_complete', displayResults);
+    socket.on('conversion_error', (data) => displayError(data.message || 'Error desconocido del servidor.'));
 }
 
-/**
- * Convierte el archivo PDF a DOCX
- */
-async function convertFile() {
-    if (!currentFile) return;
+// --- UI UPDATE FUNCTIONS ---
+function renderFileList() {
+    dom.fileList.innerHTML = '';
+    if (files.length > 0) {
+        files.forEach((file, index) => {
+            const fileElement = createFileListElement(file, index);
+            dom.fileList.appendChild(fileElement);
+        });
+        dom.uploadSection.style.display = 'none';
+        dom.conversionWorkflow.style.display = 'block';
+    } else {
+        dom.uploadSection.style.display = 'block';
+        dom.conversionWorkflow.style.display = 'none';
+    }
+}
+
+function resetToInitialState() {
+    files = [];
+    isConverting = false;
+    currentProgress = {};
+    renderFileList();
+    dom.resultsSection.style.display = 'none';
+    dom.errorSection.style.display = 'none';
+    dom.progressSection.style.display = 'none';
+    dom.convertBtn.disabled = false;
+    dom.convertBtn.textContent = 'Convertir Archivos';
+    dom.progressBarFill.style.width = '0%';
+    dom.progressPercent.textContent = '0%';
+    dom.progressStatus.textContent = 'Iniciando proceso...';
+}
+
+// --- FILE HANDLING ---
+function handleFileSelect(e) {
+    const newFiles = Array.from(e.target.files);
+    addFiles(newFiles);
+    // Reset file input to allow selecting the same file again
+    dom.fileInput.value = '';
+}
+
+function addFiles(newFiles) {
+    const pdfFiles = newFiles.filter(file => file.type === 'application/pdf');
+    // Prevent duplicates
+    pdfFiles.forEach(file => {
+        if (!files.some(f => f.name === file.name && f.size === file.size)) {
+            files.push(file);
+        }
+    });
+    renderFileList();
+}
+
+function removeFile(index) {
+    files.splice(index, 1);
+    renderFileList();
+}
+
+function handleFileListItemClick(e) {
+    if (e.target.closest('.file-item-remove-btn')) {
+        const index = parseInt(e.target.closest('.file-item-remove-btn').dataset.index, 10);
+        removeFile(index);
+    }
+}
+
+// --- DRAG AND DROP ---
+function handleDragOver(e) {
+    e.preventDefault();
+    dom.uploadArea.classList.add('dragover');
+}
+function handleDragLeave(e) {
+    e.preventDefault();
+    dom.uploadArea.classList.remove('dragover');
+}
+function handleDrop(e) {
+    e.preventDefault();
+    dom.uploadArea.classList.remove('dragover');
+    const droppedFiles = Array.from(e.dataTransfer.files);
+    addFiles(droppedFiles);
+}
+
+// --- CONVERSION LOGIC ---
+async function startConversion() {
+    if (files.length === 0 || isConverting) return;
 
     isConverting = true;
-    convertBtn.disabled = true;
+    dom.convertBtn.disabled = true;
+    dom.conversionWorkflow.style.display = 'none';
+    dom.progressSection.style.display = 'block';
 
-    // Mostrar sección de progreso
-    progressSection.style.display = 'block';
-    resultSection.style.display = 'none';
-    errorSection.style.display = 'none';
-    actionSection.style.display = 'none';
+    const formData = new FormData();
+    files.forEach(file => {
+        formData.append('files', file);
+    });
+    formData.append('outputFormat', dom.outputFormat.value);
+    formData.append('forceOcr', dom.forceOcr.checked);
+    formData.append('socketId', socket.id); // Send socket ID for progress updates
 
     try {
-        // Obtener modo de conversión seleccionado
-        const mode = document.querySelector('input[name="mode"]:checked').value;
+        dom.progressStatus.textContent = 'Subiendo archivos...';
 
-        // Crear FormData
-        const formData = new FormData();
-        formData.append('file', currentFile);
-        formData.append('mode', mode);
-
-        // Simular progreso
-        simulateProgress();
-
-        // Hacer petición al servidor
+        // We use fetch for the initial upload and response, but progress is via socket.io
         const response = await fetch('/convert', {
             method: 'POST',
-            body: formData
+            body: formData,
         });
-
+        
         if (!response.ok) {
             const errorData = await response.json();
-            throw new Error(errorData.message || 'Error en la conversión');
+            throw new Error(errorData.message || `Error del servidor: ${response.status}`);
         }
 
-        const result = await response.json();
+        // The actual results will be received via 'conversion_complete' socket event
+        // We're just waiting for the server to acknowledge the request
+        const responseJson = await response.json(); 
+        console.log('Server acknowledged conversion request:', responseJson);
 
-        if (result.success) {
-            showSuccess(result);
-        } else {
-            throw new Error(result.message || 'Error desconocido');
-        }
     } catch (error) {
-        console.error('Error:', error);
-        showErrorMessage(error.message);
-    } finally {
+        console.error('Error en la conversión:', error);
+        displayError(error.message);
         isConverting = false;
-        convertBtn.disabled = false;
-        progressSection.style.display = 'none';
+        dom.progressSection.style.display = 'none';
+        dom.convertBtn.disabled = false;
     }
 }
 
-/**
- * Simula barra de progreso
- */
-function simulateProgress() {
-    let progress = 0;
-    const interval = setInterval(() => {
-        progress += Math.random() * 30;
-        if (progress > 90) progress = 90;
+function updateFileProgress(data) {
+    currentProgress[data.fileIndex] = data;
 
-        progressFill.style.width = progress + '%';
-        progressPercent.textContent = Math.round(progress) + '%';
+    // Update overall progress bar (simple average)
+    let totalProgress = 0;
+    for (let i = 0; i < data.totalFiles; i++) {
+        totalProgress += (currentProgress[i] ? currentProgress[i].progress : 0);
+    }
+    const overallPercent = Math.round(totalProgress / data.totalFiles);
+    
+    dom.progressBarFill.style.width = `${overallPercent}%`;
+    dom.progressPercent.textContent = `${overallPercent}%`;
+    dom.progressStatus.textContent = data.status || `Procesando ${data.filename}...`;
 
-        if (progress >= 90) {
-            clearInterval(interval);
-        }
-    }, 300);
-
-    // Completar al 100% cuando termine
-    setTimeout(() => {
-        clearInterval(interval);
-        progressFill.style.width = '100%';
-        progressPercent.textContent = '100%';
-    }, 3000);
+    // Optionally, update individual file progress in the file list if desired
+    // This would require modifying createFileListElement to include a progress indicator
 }
 
-/**
- * Muestra éxito en la conversión
- */
-function showSuccess(result) {
-    progressSection.style.display = 'none';
-    resultSection.style.display = 'block';
-    actionSection.style.display = 'none';
 
-    // Actualizar mensaje
-    resultMessage.textContent = `Tu archivo "${currentFile.name}" se ha convertido exitosamente a DOCX`;
+// --- RESULT & ERROR DISPLAY ---
+function displayResults(data) {
+    const results = data.results;
+    dom.resultList.innerHTML = '';
+    results.forEach(result => {
+        const resultElement = createResultListElement(result);
+        dom.resultList.appendChild(resultElement);
+    });
+    dom.resultsSection.style.display = 'block';
+    dom.progressSection.style.display = 'none';
 
-    // Mostrar detalles
-    let detailsHTML = '<strong>Detalles de la conversión:</strong><br>';
-    detailsHTML += `<p>📊 Método: ${getMethodName(result.method)}</p>`;
-    detailsHTML += `<p>⏱️ Tiempo: ${result.duration}s</p>`;
-    if (result.pageCount) {
-        detailsHTML += `<p>📄 Páginas: ${result.pageCount}</p>`;
-    }
-    if (result.textLength) {
-        detailsHTML += `<p>📝 Caracteres: ${result.textLength.toLocaleString()}</p>`;
-    }
-
-    resultDetails.innerHTML = detailsHTML;
-
-    // Configurar botón de descarga
-    downloadBtn.onclick = () => downloadFile(result);
-}
-
-/**
- * Descarga el archivo convertido
- */
-async function downloadFile(result) {
-    try {
-        const response = await fetch('/download', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                outputPath: result.outputPath
-            })
+    // Add event listeners for individual download buttons
+    dom.resultList.querySelectorAll('.download-item-btn').forEach(button => {
+        button.addEventListener('click', () => {
+            const downloadUrl = button.dataset.outputPath; // outputPath is now a URL
+            window.location.href = downloadUrl;
         });
+    });
 
-        if (!response.ok) {
-            throw new Error('Error descargando archivo');
-        }
-
-        // Obtener filename del header o usar uno por defecto
-        const filename = currentFile.name.replace('.pdf', '.docx');
-        
-        // Descargar
-        const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = filename;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        window.URL.revokeObjectURL(url);
-    } catch (error) {
-        showErrorMessage('Error al descargar el archivo: ' + error.message);
-    }
+    // Handle download all (if implemented)
+    // dom.downloadAllBtn.addEventListener('click', downloadAllFiles);
 }
 
-/**
- * Muestra mensaje de error
- */
-function showErrorMessage(message) {
-    progressSection.style.display = 'none';
-    errorSection.style.display = 'block';
-    resultSection.style.display = 'none';
-    errorMessage.textContent = message;
+function displayError(message) {
+    dom.progressSection.style.display = 'none';
+    dom.errorSection.style.display = 'block';
+    dom.resultsSection.style.display = 'none';
+    dom.errorMessage.textContent = message;
+    isConverting = false;
+    dom.convertBtn.disabled = false;
 }
 
-/**
- * Muestra error
- */
-function showError(message) {
-    showErrorMessage(message);
-    fileInfoSection.style.display = 'none';
-    optionsSection.style.display = 'none';
-    actionSection.style.display = 'none';
+
+// --- INITIALIZATION ---
+function init() {
+    console.log('Aplicación de conversión de PDF inicializada.');
+    setupEventListeners();
+    resetToInitialState();
 }
 
-/**
- * Reset UI
- */
-function resetUI() {
-    currentFile = null;
-    fileInput.value = '';
-    uploadArea.style.display = 'block';
-    selectFileBtn.style.display = 'block';
-    fileInfoSection.style.display = 'none';
-    optionsSection.style.display = 'none';
-    actionSection.style.display = 'none';
-    resultSection.style.display = 'none';
-    errorSection.style.display = 'none';
-    progressSection.style.display = 'none';
-    progressFill.style.width = '0%';
-    progressPercent.textContent = '0%';
-    convertBtn.disabled = false;
-}
-
-/**
- * Formatea el tamaño del archivo
- */
-function formatFileSize(bytes) {
-    if (bytes === 0) return '0 Bytes';
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + ' ' + sizes[i];
-}
-
-/**
- * Obtiene el nombre del método de conversión
- */
-function getMethodName(method) {
-    const methods = {
-        'basic-text-extraction': 'Extracción básica de texto',
-        'basic-with-images': 'Básico con imágenes',
-        'advanced-ocr': 'OCR Avanzado',
-        'advanced-libreoffice': 'LibreOffice (Avanzado)',
-        'libreoffice': 'LibreOffice'
-    };
-    return methods[method] || method;
-}
-
-// Inicializar
-console.log('PDF to DOCX Converter - Frontend Cargado');
+// Run on DOM load
+document.addEventListener('DOMContentLoaded', init);

@@ -2,6 +2,8 @@ const express = require('express');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const http = require('http'); // Import http module
+const { Server } = require('socket.io'); // Import Server from socket.io
 
 // Configurar UTF-8 para consola en Windows
 if (process.platform === 'win32') {
@@ -13,6 +15,13 @@ const config = require('./config');
 const ConverterOrchestrator = require('./converters');
 
 const app = express();
+const httpServer = http.createServer(app); // Create HTTP server
+const io = new Server(httpServer, { // Initialize socket.io with CORS
+  cors: {
+    origin: "*", // Adjust as per your frontend URL
+    methods: ["GET", "POST"]
+  }
+});
 const orchestrator = new ConverterOrchestrator();
 
 // Configuración de multer para subida de archivos
@@ -29,7 +38,7 @@ const storage = multer.diskStorage({
 const upload = multer({
   storage: storage,
   limits: {
-    fileSize: 50 * 1024 * 1024 // 50MB límite
+    fileSize: 50 * 1024 * 1024 // 50MB límite por archivo
   },
   fileFilter: (req, file, cb) => {
     if (file.mimetype === 'application/pdf') {
@@ -88,164 +97,158 @@ app.get('/health', (req, res) => {
 
 /**
  * POST /convert
- * Convierte un PDF a DOCX
+ * Convierte uno o varios PDFs a DOCX o TXT
  * 
  * Body:
- * - file: archivo PDF (multipart/form-data)
- * - mode (opcional): 'basic', 'advanced', 'auto'
+ * - files: archivos PDF (multipart/form-data, se pueden enviar varios)
+ * - outputFormat: 'docx' o 'txt' (por defecto 'docx')
+ * - forceOcr: 'true' o 'false' (opcional, para forzar OCR)
+ * - socketId: ID del socket del cliente para actualizaciones de progreso en tiempo real
  */
-app.post('/convert', upload.single('file'), async (req, res) => {
-  const startTime = Date.now();
-  
-  if (!req.file) {
-    return res.status(400).json({
-      success: false,
-      error: 'No se proporcionó ningún archivo PDF'
-    });
-  }
+app.post('/convert', upload.array('files', 10), async (req, res) => {
+    const startTime = Date.now();
+    const { outputFormat, forceOcr, socketId } = req.body;
+    const clientSocket = io.sockets.sockets.get(socketId);
 
-  const pdfPath = req.file.path;
-  const outputFilename = `${path.basename(req.file.originalname, '.pdf')}_${Date.now()}.docx`;
-  const outputPath = path.join(config.directories.output, outputFilename);
-  
-  const mode = req.body.mode || null;
+    if (!req.files || req.files.length === 0) {
+        if (clientSocket) clientSocket.emit('conversion_error', { message: 'No se proporcionaron archivos PDF' });
+        return res.status(400).json({ success: false, message: 'No se proporcionaron archivos PDF' });
+    }
 
-  console.log('\n' + '='.repeat(70));
-  console.log('🔄 NUEVA SOLICITUD DE CONVERSIÓN');
-  console.log('='.repeat(70));
-  console.log(`📄 Archivo original: ${req.file.originalname}`);
-  console.log(`📊 Tamaño: ${(req.file.size / 1024 / 1024).toFixed(2)} MB`);
-  
-  try {
-    // Ejecutar conversión
-    const result = await orchestrator.convert(pdfPath, outputPath, mode);
-    
-    if (result.success) {
-      const totalDuration = ((Date.now() - startTime) / 1000).toFixed(2);
-      
-      console.log('\n' + '='.repeat(70));
-      console.log('✅ CONVERSIÓN EXITOSA');
-      console.log('='.repeat(70));
-      console.log(`⏱️  Tiempo total: ${totalDuration}s`);
-      console.log(`📁 Archivo generado: ${outputFilename}`);
-      console.log('='.repeat(70) + '\n');
-      
-      // Retornar información en JSON
-      res.json({
-        success: true,
-        message: 'Conversión exitosa',
-        filename: outputFilename,
-        outputPath: outputPath,
-        ...result
-      });
-    } else {
-      // Error en la conversión
-      console.log('\n' + '='.repeat(70));
-      console.log('❌ CONVERSIÓN FALLIDA');
-      console.log('='.repeat(70));
-      console.log(`Error: ${result.error}`);
-      console.log('='.repeat(70) + '\n');
-      
-      // Limpiar archivo temporal
-      if (fs.existsSync(pdfPath)) fs.unlinkSync(pdfPath);
-      
-      res.status(500).json({
-        success: false,
-        message: 'Error en la conversión',
-        error: result.error,
-        method: result.method
-      });
+    if (!clientSocket) {
+      console.warn(`No se encontró socket con ID: ${socketId}. No se enviará progreso en tiempo real.`);
     }
-  } catch (error) {
-    console.error('\n❌ ERROR CRÍTICO:', error.message);
-    
-    // Limpiar archivo temporal
-    if (fs.existsSync(pdfPath)) {
-      try {
-        fs.unlinkSync(pdfPath);
-      } catch (e) {
-        console.error('Error eliminando archivo temporal:', e.message);
-      }
+
+    const totalFiles = req.files.length;
+    const results = [];
+
+    console.log('\n' + '='.repeat(70));
+    console.log(`🔄 NUEVA SOLICITUD DE CONVERSIÓN POR LOTE (${totalFiles} archivos)`);
+    console.log('='.repeat(70));
+
+    for (let i = 0; i < totalFiles; i++) {
+        const file = req.files[i];
+        const originalName = file.originalname;
+        const pdfPath = file.path;
+        const outputExtension = `.${outputFormat || 'docx'}`;
+        const outputFilename = `${path.basename(originalName, '.pdf')}_${Date.now()}${outputExtension}`;
+        const outputPath = path.join(config.directories.output, outputFilename);
+        
+        console.log(`--- Procesando (${i + 1}/${totalFiles}): ${originalName} ---`);
+        if (clientSocket) {
+            clientSocket.emit('conversion_progress', {
+                fileIndex: i,
+                filename: originalName,
+                progress: 0,
+                status: `Iniciando ${originalName}...`,
+                totalFiles,
+            });
+        }
+
+        try {
+            let mode = 'auto';
+            if (forceOcr === 'true') {
+                mode = 'advanced';
+            }
+
+            // Aquí se podría implementar un progreso más granular si el orquestador lo soportara
+            const result = await orchestrator.convert(pdfPath, outputPath, mode, outputFormat);
+
+            if (result.success) {
+                console.log(`✅ Éxito: ${originalName} -> ${outputFilename}`);
+                results.push({
+                    success: true,
+                    fileIndex: i,
+                    originalName,
+                    outputPath: `/download/${path.basename(outputPath)}`,
+                    ...result,
+                });
+                if (clientSocket) {
+                    clientSocket.emit('conversion_progress', {
+                        fileIndex: i,
+                        filename: originalName,
+                        progress: 100,
+                        status: `${originalName} completado.`,
+                        totalFiles,
+                    });
+                }
+            } else {
+                console.log(`❌ Fallo: ${originalName} - ${result.error}`);
+                results.push({
+                    success: false,
+                    fileIndex: i,
+                    originalName,
+                    message: result.error,
+                    method: result.method,
+                });
+                if (clientSocket) {
+                    clientSocket.emit('conversion_progress', {
+                        fileIndex: i,
+                        filename: originalName,
+                        progress: 100,
+                        status: `${originalName} fallido.`,
+                        error: result.error,
+                        totalFiles,
+                    });
+                }
+            }
+        } catch (error) {
+            console.error(`❌ ERROR CRÍTICO procesando ${originalName}:`, error.message);
+            results.push({
+                success: false,
+                fileIndex: i,
+                originalName,
+                message: `Error crítico del servidor: ${error.message}`,
+            });
+            if (clientSocket) {
+                clientSocket.emit('conversion_progress', {
+                    fileIndex: i,
+                    filename: originalName,
+                    progress: 100,
+                    status: `${originalName} error crítico.`,
+                    error: error.message,
+                    totalFiles,
+                });
+            }
+        } finally {
+          if (fs.existsSync(pdfPath)) {
+            try {
+              fs.unlinkSync(pdfPath);
+            } catch (e) {
+              console.error('Error eliminando archivo temporal PDF:', e.message);
+            }
+          }
+        }
     }
+
+    const totalDuration = ((Date.now() - startTime) / 1000).toFixed(2);
+    console.log('\n' + '='.repeat(70));
+    console.log(`✨ LOTE COMPLETADO en ${totalDuration}s`);
+    console.log('='.repeat(70) + '\n');
     
-    res.status(500).json({
-      success: false,
-      message: 'Error procesando el archivo',
-      error: error.message
-    });
-  }
+    // Emitir evento de finalización para todos los archivos
+    if (clientSocket) {
+        clientSocket.emit('conversion_complete', { results, totalDuration });
+    }
+
+    res.json(results);
 });
 
 /**
- * POST /convert-response
- * Alternativa que retorna JSON con información del archivo
+ * GET /download/:filename
+ * Descarga un archivo generado
  */
-app.post('/convert-response', upload.single('file'), async (req, res) => {
-  if (!req.file) {
-    return res.status(400).json({
-      error: 'No se proporcionó ningún archivo PDF'
-    });
-  }
-
-  const pdfPath = req.file.path;
-  const outputFilename = `${path.basename(req.file.originalname, '.pdf')}_${Date.now()}.docx`;
-  const outputPath = path.join(config.directories.output, outputFilename);
-  const mode = req.body.mode || null;
-
-  try {
-    const result = await orchestrator.convert(pdfPath, outputPath, mode);
-    
-    // Limpiar PDF temporal
-    if (fs.existsSync(pdfPath)) fs.unlinkSync(pdfPath);
-    
-    if (result.success) {
-      res.json({
-        success: true,
-        message: 'Conversión exitosa',
-        filename: outputFilename,
-        downloadUrl: `/download/${outputFilename}`,
-        ...result
-      });
-    } else {
-      res.status(500).json({
-        success: false,
-        error: result.error,
-        method: result.method
-      });
-    }
-  } catch (error) {
-    // Limpiar archivo temporal
-    if (fs.existsSync(pdfPath)) fs.unlinkSync(pdfPath);
-    
-    res.status(500).json({
-      success: false,
-      error: error.message
-    });
-  }
-});
-
-/**
- * POST /download
- * Descarga un archivo DOCX generado
- */
-app.post('/download', (req, res) => {
-  const { outputPath } = req.body;
+app.get('/download/:filename', (req, res) => {
+  const filename = req.params.filename;
+  const filePath = path.join(config.directories.output, filename);
   
-  if (!outputPath) {
-    return res.status(400).json({
-      error: 'No se proporcionó la ruta del archivo'
-    });
-  }
-  
-  if (!fs.existsSync(outputPath)) {
+  if (!fs.existsSync(filePath)) {
     return res.status(404).json({
       error: 'Archivo no encontrado'
     });
   }
   
-  const filename = path.basename(outputPath);
-  
-  res.download(outputPath, filename, (err) => {
+  res.download(filePath, filename, (err) => {
     if (err) {
       console.error('Error enviando archivo:', err);
     }
@@ -253,7 +256,7 @@ app.post('/download', (req, res) => {
     // Limpiar archivos después de enviar
     setTimeout(() => {
       try {
-        if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath);
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
       } catch (e) {
         console.error('Error eliminando archivo:', e.message);
       }
@@ -268,7 +271,7 @@ app.use((err, req, res, next) => {
   if (err instanceof multer.MulterError) {
     if (err.code === 'LIMIT_FILE_SIZE') {
       return res.status(400).json({
-        error: 'El archivo es demasiado grande (máximo 50MB)'
+        error: 'El archivo es demasiado grande (máximo 50MB por archivo)'
       });
     }
   }
@@ -281,7 +284,7 @@ app.use((err, req, res, next) => {
 
 // Iniciar servidor
 const PORT = config.port;
-app.listen(PORT, () => {
+httpServer.listen(PORT, () => { // Changed app.listen to httpServer.listen
   console.log('\n' + '='.repeat(70));
   console.log('🚀 SERVIDOR PDF TO DOCX CONVERTERR');
   console.log('='.repeat(70));
@@ -294,6 +297,7 @@ app.listen(PORT, () => {
   console.log('\n📍 Endpoints disponibles:');
   console.log(`   - GET  /          → Información del sistema`);
   console.log(`   - GET  /status    → Estado de conversores`);
-  console.log(`   - POST /convert   → Convertir PDF a DOCX`);
+  console.log(`   - POST /convert   → Convertir PDF a DOCX/TXT (soporta múltiples archivos)`);
+  console.log(`   - GET  /download/:filename → Descargar archivo convertido`);
   console.log('='.repeat(70) + '\n');
 });

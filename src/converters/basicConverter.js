@@ -23,20 +23,20 @@ class BasicConverter {
    * @param {string} outputPath - Ruta donde guardar el DOCX
    * @returns {Promise<Object>} - Resultado de la conversión
    */
-  async convert(pdfPath, outputPath) {
+  async convert(pdfPath, outputPath, outputFormat = 'docx') {
     const startTime = Date.now();
-    console.log(`\n🔧 Iniciando conversión básica: ${path.basename(pdfPath)}`);
+    console.log(`\n🔧 Iniciando conversión básica: ${path.basename(pdfPath)} a ${outputFormat.toUpperCase()}`);
 
+    if (outputFormat === 'txt') {
+        return this.convertToText(pdfPath, outputPath, startTime);
+    }
+
+    // Lógica existente para DOCX
     try {
-      // NUEVA ESTRATEGIA: Preservar estructura usando imágenes de las páginas
       console.log('🎨 Creando conversión que preserva la estructura del PDF...');
-      
       const result = await createAdvancedDocx(pdfPath, outputPath);
-      
-      const endTime = Date.now();
-      const duration = ((endTime - startTime) / 1000).toFixed(2);
-      
-      console.log(`✅ Conversión básica completada en ${duration}s`);
+      const duration = ((Date.now() - startTime) / 1000).toFixed(2);
+      console.log(`✅ Conversión básica a DOCX completada en ${duration}s`);
       
       return {
         success: true,
@@ -44,33 +44,58 @@ class BasicConverter {
         outputPath,
         duration,
         pageCount: result.pageCount,
-        message: 'PDF convertido preservando la estructura visual original'
+        message: 'PDF convertido a DOCX preservando la estructura visual'
       };
     } catch (error) {
-      const endTime = Date.now();
-      const duration = ((endTime - startTime) / 1000).toFixed(2);
+      console.error('❌ Error en conversión DOCX básica:', error.message);
       
-      console.error('❌ Error en conversión básica:', error.message);
-      
-      // Fallback a método antiguo si falla el nuevo
       try {
-        console.log('⚠️  Intentando con método de extracción de texto...');
+        console.log('⚠️  Intentando con método de extracción de texto para DOCX...');
         return await this.convertWithTextExtraction(pdfPath, outputPath, startTime);
       } catch (fallbackError) {
         return {
           success: false,
           method: 'basic-converter',
           error: error.message,
-          duration
+          duration: ((Date.now() - startTime) / 1000).toFixed(2)
         };
       }
+    }
+  }
+
+  async convertToText(pdfPath, outputPath, startTime) {
+    try {
+        console.log('📄 Extrayendo texto del PDF para formato TXT...');
+        const extractedText = await extractTextFromPdf(pdfPath);
+        
+        fs.writeFileSync(outputPath, extractedText, 'utf8');
+
+        const duration = ((Date.now() - startTime) / 1000).toFixed(2);
+        console.log(`✅ Conversión a TXT completada en ${duration}s`);
+
+        return {
+            success: true,
+            method: 'basic-text-extraction',
+            outputPath,
+            duration,
+            textLength: extractedText.length,
+            message: 'PDF convertido a texto plano'
+        };
+    } catch (error) {
+        console.error('❌ Error en conversión a TXT:', error.message);
+        return {
+            success: false,
+            method: 'basic-text-extraction',
+            error: error.message,
+            duration: ((Date.now() - startTime) / 1000).toFixed(2)
+        };
     }
   }
 
   /**
    * Método antiguo de extracción de texto (fallback)
    */
-  async convertWithTextExtraction(pdfPath, outputPath, startTime) {
+  async convertWithTextExtraction(pdfPath, outputPath, startTime, outputFormat) {
     try {
       // Paso 1: Extraer texto del PDF
       console.log('📄 Extrayendo texto del PDF...');
@@ -98,9 +123,9 @@ class BasicConverter {
         };
       } else {
         // El PDF tiene poco o ningún texto, incluir imágenes
-        console.log('⚠️  Poco texto detectado, incluyendo imágenes de las páginas...');
+        console.log('⚠️  Poco texto detectado, incluyendo imágenes de las páginas para DOCX...');
         
-        return await this.convertWithImages(pdfPath, outputPath, extractedText, startTime);
+        return await this.convertWithImages(pdfPath, outputPath, extractedText, startTime, outputFormat);
       }
     } catch (error) {
       throw error;
@@ -115,7 +140,7 @@ class BasicConverter {
    * @param {number} startTime - Timestamp de inicio
    * @returns {Promise<Object>} - Resultado de la conversión
    */
-  async convertWithImages(pdfPath, outputPath, extractedText, startTime) {
+  async convertWithImages(pdfPath, outputPath, extractedText, startTime, outputFormat) {
     const tempImagesDir = path.join(config.directories.temp, `basic_${Date.now()}`);
     
     try {

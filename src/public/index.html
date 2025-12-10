@@ -8,136 +8,98 @@
 </head>
 <body>
     <div class="container">
-        <!-- Header -->
         <header class="header">
             <div class="header-content">
-                <h1>📄 PDF to DOCX Converter</h1>
-                <p>Convierte tus archivos PDF a Word de forma rápida y segura</p>
+                <h1 class="main-title">Conversor de PDF Todopoderoso</h1>
+                <p class="subtitle">Convierte tus archivos PDF a DOCX, Texto y más formatos.</p>
             </div>
         </header>
 
-        <!-- Main Content -->
         <main class="main-content">
-            <!-- Upload Section -->
-            <section class="upload-section">
+            <section class="upload-section" id="uploadSection">
                 <div class="upload-area" id="uploadArea">
-                    <div class="upload-icon">📁</div>
-                    <h2>Sube tu archivo PDF</h2>
-                    <p>Arrastra y suelta tu PDF aquí o haz clic para seleccionar</p>
-                    <input type="file" id="fileInput" accept=".pdf" hidden>
-                </div>
-                <button class="select-file-btn" id="selectFileBtn">Seleccionar archivo</button>
-            </section>
-
-            <!-- File Info Section -->
-            <section class="file-info-section" id="fileInfoSection" style="display: none;">
-                <div class="file-info">
-                    <div class="file-icon">📄</div>
-                    <div class="file-details">
-                        <p class="file-name" id="fileName"></p>
-                        <p class="file-size" id="fileSize"></p>
+                    <div class="upload-icon-wrapper">
+                        <svg class="upload-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M9.47 6.47a.75.75 0 0 1 1.06 0l4.5 4.5a.75.75 0 0 1-1.06 1.06L10 8.06V16.5a.75.75 0 0 1-1.5 0V8.06L4.53 12.03a.75.75 0 0 1-1.06-1.06l4.5-4.5Z" /><path d="M19.5 21a3.5 3.5 0 0 0 3.5-3.5V12a3.5 3.5 0 0 0-3.5-3.5h-2.12a.75.75 0 0 1 0-1.5H19.5A5 5 0 0 1 24.5 12v5.5a5 5 0 0 1-5 5h-14a5 5 0 0 1-5-5V12a5 5 0 0 1 5-5h2.12a.75.75 0 0 1 0 1.5H4.5A3.5 3.5 0 0 0 1 12v5.5A3.5 3.5 0 0 0 4.5 21h15Z" /></svg>
                     </div>
-                    <button class="remove-btn" id="removeFileBtn">✕</button>
+                    <h2 class="upload-title">Sube tus archivos PDF</h2>
+                    <p class="upload-description">Arrastra y suelta tus PDFs aquí o haz clic para seleccionar</p>
+                    <input type="file" id="fileInput" accept=".pdf" multiple hidden>
+                    <button type="button" class="select-file-btn" id="selectFileBtn">Seleccionar Archivos</button>
                 </div>
             </section>
 
-            <!-- Conversion Options -->
-            <section class="options-section" id="optionsSection" style="display: none;">
-                <div class="option-group">
-                    <label>Modo de conversión:</label>
-                    <div class="radio-group">
-                        <label class="radio-label">
-                            <input type="radio" name="mode" value="auto" checked>
-                            <span>Automático (Recomendado)</span>
-                        </label>
-                        <label class="radio-label">
-                            <input type="radio" name="mode" value="basic">
-                            <span>Básico (Rápido)</span>
-                        </label>
-                        <label class="radio-label">
-                            <input type="radio" name="mode" value="advanced">
-                            <span>Avanzado (Precisión)</span>
-                        </label>
+            <div class="conversion-workflow" id="conversionWorkflow" style="display: none;">
+                <section class="file-list-section">
+                    <h3>Archivos para Convertir</h3>
+                    <ul class="file-list" id="fileList"></ul>
+                    <div class="add-more-files">
+                        <button type="button" class="add-files-btn" id="addFilesBtn">+ Añadir más archivos</button>
                     </div>
-                </div>
-            </section>
+                </section>
 
-            <!-- Convert Button -->
-            <section class="action-section" id="actionSection" style="display: none;">
-                <button class="convert-btn" id="convertBtn">
-                    <span class="btn-text">Convertir a DOCX</span>
-                    <span class="btn-icon">→</span>
-                </button>
-            </section>
+                <section class="options-section">
+                    <h3>Opciones de Conversión</h3>
+                    <div class="option-group">
+                        <label for="outputFormat">Convertir a:</label>
+                        <select id="outputFormat" class="output-format-select">
+                            <option value="docx" selected>DOCX (Documento de Word)</option>
+                            <option value="txt">TXT (Texto Plano)</option>
+                        </select>
+                    </div>
+                    <div class="option-group" id="ocrOptionGroup">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="forceOcr">
+                            <span>Forzar OCR (Reconocimiento de Texto)</span>
+                        </label>
+                        <p class="option-description">Útil para PDFs escaneados o basados en imágenes.</p>
+                    </div>
+                </section>
 
-            <!-- Progress Section -->
-            <section class="progress-section" id="progressSection" style="display: none;">
-                <div class="progress-info">
-                    <p id="progressText">Preparando conversión...</p>
-                </div>
-                <div class="progress-bar">
-                    <div class="progress-fill" id="progressFill"></div>
-                </div>
-                <p class="progress-percent" id="progressPercent">0%</p>
-            </section>
-
-            <!-- Result Section -->
-            <section class="result-section" id="resultSection" style="display: none;">
-                <div class="result-success">
-                    <div class="result-icon">✅</div>
-                    <h2>¡Conversión completada!</h2>
-                    <p id="resultMessage"></p>
-                    <div class="result-details" id="resultDetails"></div>
-                    <button class="download-btn" id="downloadBtn">
-                        <span>⬇️ Descargar DOCX</span>
+                <section class="action-section">
+                    <button type="button" class="convert-btn" id="convertBtn">
+                        <span class="btn-text">Convertir Archivos</span>
+                        <svg class="btn-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12.75 3.75a.75.75 0 0 0-1.5 0v11.19L8.47 12.17a.75.75 0 0 0-1.06 1.06l4.5 4.5a.75.75 0 0 0 1.06 0l4.5-4.5a.75.75 0 0 0-1.06-1.06l-2.72 2.72V3.75Z" /><path d="M3 16.5a.75.75 0 0 0-.75.75v2.25c0 1.38 1.12 2.5 2.5 2.5h14.5c1.38 0 2.5-1.12 2.5-2.5V17.25a.75.75 0 0 0-1.5 0v2.25c0 .41-.34.75-.75.75H4.75a.75.75 0 0 1-.75-.75V17.25A.75.75 0 0 0 3 16.5Z" /></svg>
                     </button>
+                </section>
+
+                <section class="progress-section" id="progressSection" style="display: none;">
+                    <h3 id="progressTitle">Convirtiendo...</h3>
+                    <p id="progressStatus">Iniciando proceso...</p>
+                    <div class="progress-bar-container">
+                        <div class="progress-bar-fill" id="progressBarFill"></div>
+                    </div>
+                    <p id="progressPercent">0%</p>
+                </section>
+            </div>
+
+            <section class="results-section" id="resultsSection" style="display: none;">
+                <h3>Resultados de la Conversión</h3>
+                <ul class="result-list" id="resultList">
+                    <!-- Los resultados de la conversión se insertarán aquí -->
+                </ul>
+                <div class="results-actions">
+                    <button type="button" class="download-all-btn" id="downloadAllBtn">Descargar Todo (ZIP)</button>
+                    <button type="button" class="convert-more-btn" id="convertMoreBtn">Convertir Más Archivos</button>
                 </div>
             </section>
 
-            <!-- Error Section -->
             <section class="error-section" id="errorSection" style="display: none;">
                 <div class="error-content">
                     <div class="error-icon">❌</div>
-                    <h2>Error en la conversión</h2>
+                    <h2>Error en la Conversión</h2>
                     <p id="errorMessage"></p>
-                    <button class="retry-btn" id="retryBtn">Intentar de nuevo</button>
+                    <button class="retry-btn" id="retryBtn">Intentar de Nuevo</button>
                 </div>
             </section>
+
         </main>
 
-        <!-- Features Section -->
-        <section class="features-section">
-            <h2>¿Por qué usar nuestro conversor?</h2>
-            <div class="features-grid">
-                <div class="feature">
-                    <div class="feature-icon">⚡</div>
-                    <h3>Rápido</h3>
-                    <p>Conversión instantánea sin esperas</p>
-                </div>
-                <div class="feature">
-                    <div class="feature-icon">🔒</div>
-                    <h3>Seguro</h3>
-                    <p>Tus archivos se procesan localmente</p>
-                </div>
-                <div class="feature">
-                    <div class="feature-icon">✨</div>
-                    <h3>Precisión</h3>
-                    <p>Formato y estructura preservados</p>
-                </div>
-                <div class="feature">
-                    <div class="feature-icon">🆓</div>
-                    <h3>Gratis</h3>
-                    <p>Sin límites de conversiones</p>
-                </div>
-            </div>
-        </section>
-
-        <!-- Footer -->
         <footer class="footer">
-            <p>&copy; 2025 PDF to DOCX Converter. Todos los derechos reservados.</p>
+            <p>&copy; 2025 PDF Power Converter. Creado con ❤️ por Gemini.</p>
         </footer>
     </div>
 
-    <script src="script.js"></script>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="script.js" type="module"></script>
 </body>
 </html>

@@ -4,15 +4,15 @@ Una aplicación web completa para convertir archivos PDF a documentos Word (.doc
 
 ## 🎯 Características
 
-- **Conversión PDF → DOCX** con interfaz web intuitiva
-- **3 Modos de conversión:**
-  - ✅ **Auto**: Selecciona automáticamente el mejor método
-  - ✅ **Básico**: Extracción de texto rápida
-  - ✅ **Avanzado**: Usa LibreOffice para alta calidad o Tesseract OCR para PDFs escaneados
+- **Conversión PDF a DOCX/TXT** con interfaz web intuitiva
+- **Soporte para múltiples archivos** (conversión por lotes)
+- **Actualizaciones de progreso en tiempo real** vía WebSockets
+- **Opciones de conversión flexibles:**
+  - ✅ **Formato de salida**: Elige entre DOCX (documento de Word) o TXT (texto plano)
+  - ✅ **Forzar OCR**: Útil para PDFs escaneados o basados en imágenes.
 - **Detección automática** de PDFs digitales vs escaneados
 - **Interfaz web moderna** con drag-and-drop
-- **Indicador de progreso** en tiempo real
-- **Descarga directa** del archivo generado
+- **Descarga directa** de archivos generados individualmente
 - **Soporte para OCR** con Tesseract para documentos escaneados
 
 ## 🛠️ Requisitos Previos
@@ -63,10 +63,13 @@ El servidor estará disponible en: `http://localhost:3000`
 
 ### Uso de la interfaz web
 1. Abre `http://localhost:3000` en tu navegador
-2. Arrastra un PDF o haz clic para seleccionar
-3. Elige el modo de conversión (Auto/Básico/Avanzado)
-4. Espera a que se complete la conversión
-5. Descarga el archivo DOCX
+2. Arrastra y suelta uno o varios PDFs, o haz clic para seleccionar
+3. Configura las opciones de conversión deseadas:
+    - **Convertir a:** Elige `DOCX` o `TXT`.
+    - **Forzar OCR:** Marca si tus PDFs son escaneados o basados en imágenes.
+4. Haz clic en "Convertir Archivos"
+5. Observa el progreso en tiempo real para cada archivo
+6. Descarga los archivos convertidos individualmente o todos a la vez (si la funcionalidad de descarga ZIP está implementada)
 
 ## 📁 Estructura del Proyecto
 
@@ -107,23 +110,52 @@ TESSERACT_PATH=/custom/path/tesseract
 - `GET /` - Interfaz web principal
 - `GET /status` - Estado de los conversores disponibles
 - `POST /convert` - Endpoint de conversión (multipart/form-data)
-- `POST /download` - Descarga del archivo generado
+  - Soporta múltiples archivos (`files[]`)
+  - Parámetros: `outputFormat` (docx/txt), `forceOcr` (true/false), `socketId` (para progreso en tiempo real)
+  - Envía actualizaciones de progreso en tiempo real a través de **Socket.IO**., `socketId` (para progreso en tiempo real)
+- `GET /download/:filename` - Descarga un archivo generado por su nombre
 
 ## 🔄 Flujo de Conversión
 
+```mermaid
+graph TD
+    A[PDF/s Subido/s] --> B{Opciones de Usuario};
+    B --> C{outputFormat = TXT?};
+
+    C -- Sí --> D{Es escaneado?};
+    D -- Sí --> E[OCR (Tesseract)];
+    D -- No --> F[Extracción Directa de Texto];
+    E --> G[TXT Generado];
+    F --> G;
+
+    C -- No (outputFormat = DOCX) --> H{Es escaneado?};
+    H -- Sí --> I[OCR (Tesseract) -> DOCX];
+    H -- No --> J{LibreOffice disponible?};
+    J -- Sí --> K[Conversión LibreOffice -> DOCX];
+    J -- No --> L[Conversor Básico (extracción texto/imágenes) -> DOCX];
+    I --> M[DOCX Generado];
+    K --> M;
+    L --> M;
+
+    G --> N[Archivos Convertidos ✅];
+    M --> N;
+
+    style A fill:#f9f,stroke:#333,stroke-width:2px;
+    style B fill:#bbf,stroke:#333,stroke-width:2px;
+    style C fill:#bbf,stroke:#333,stroke-width:2px;
+    style D fill:#bbf,stroke:#333,stroke-width:2px;
+    style E fill:#ccf,stroke:#333,stroke-width:2px;
+    style F fill:#ccf,stroke:#333,stroke-width:2px;
+    style G fill:#afa,stroke:#333,stroke-width:2px;
+    style H fill:#bbf,stroke:#333,stroke-width:2px;
+    style I fill:#ccf,stroke:#333,stroke-width:2px;
+    style J fill:#bbf,stroke:#333,stroke-width:2px;
+    style K fill:#ccf,stroke:#333,stroke-width:2px;
+    style L fill:#ccf,stroke:#333,stroke-width:2px;
+    style M fill:#afa,stroke:#333,stroke-width:2px;
+    style N fill:#fc6,stroke:#333,stroke-width:2px;
 ```
-PDF Subido
-    ↓
-Análisis del PDF (páginas, texto, densidad)
-    ↓
-¿Es escaneado? → SÍ → OCR (Tesseract)
-    ↓ NO
-LibreOffice disponible? → SÍ → Conversión LibreOffice
-    ↓ NO
-Conversor Básico (extracción de texto)
-    ↓
-DOCX Generado ✅
-```
+*(Para visualizar el diagrama, se requiere un visor de Markdown compatible con Mermaid.js)*
 
 ## 🧪 Pruebas
 
@@ -131,8 +163,23 @@ DOCX Generado ✅
 # Probar estado de componentes
 curl http://localhost:3000/status
 
-# Probar conversión
-curl -F "file=@prueba.pdf" -F "mode=auto" http://localhost:3000/convert
+# Probar conversión de un solo archivo a DOCX (simulando frontend)
+curl -F "files=@/ruta/a/tu/archivo.pdf" \
+     -F "outputFormat=docx" \
+     -F "forceOcr=false" \
+     -F "socketId=tu_socket_id_aqui" \
+     http://localhost:3000/convert
+
+# Probar conversión de un solo archivo a TXT (simulando frontend)
+curl -F "files=@/ruta/a/tu/archivo.pdf" \
+     -F "outputFormat=txt" \
+     -F "forceOcr=true" \
+     -F "socketId=tu_socket_id_aqui" \
+     http://localhost:3000/convert
+
+# Probar descarga
+# Primero convierte un archivo y copia la URL de descarga (ej. /download/pdf-12345.docx)
+# curl http://localhost:3000/download/nombre_del_archivo_generado.docx -o archivo_descargado.docx
 ```
 
 ## 🐛 Troubleshooting
@@ -145,24 +192,19 @@ curl -F "file=@prueba.pdf" -F "mode=auto" http://localhost:3000/convert
 1. Verifica que está instalado: `tesseract --version`
 2. Configura la variable de entorno `TESSERACT_PATH`
 
-### Archivo DOCX corrupto
-- Intenta con modo "Basic" en lugar de "Advanced"
-- Verifica que el PDF es válido
+### Archivo de salida corrupto
+- Asegúrate de que el PDF de entrada no esté dañado.
+- Prueba con diferentes configuraciones de `outputFormat` o `forceOcr`.
 
 ## 📝 Logs y Debugging
 
-El servidor muestra logs detallados de cada conversión:
-```
-🚀 Iniciando conversión avanzada
-🔍 Analizando tipo de PDF
-📊 Análisis: Páginas: X, Caracteres: Y
-✅ Conversión exitosa en Z.XXs
-```
+El servidor muestra logs detallados de cada conversión, incluyendo el progreso por lote y por archivo.
 
 ## 📦 Dependencias Principales
 
 - **express** - Framework web
 - **multer** - Manejo de uploads
+- **socket.io** - Comunicación en tiempo real
 - **docx** - Generación de documentos Word
 - **pdf-parse** - Análisis de PDFs
 - **pdf-poppler** - Conversión PDF a imágenes
